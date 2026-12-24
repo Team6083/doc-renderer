@@ -9,9 +9,10 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/team6083/doc-renderer/internal/api"
+	"github.com/team6083/doc-renderer/internal/auth"
 	"github.com/team6083/doc-renderer/internal/config"
 	"github.com/team6083/doc-renderer/internal/glyphs"
-	"github.com/team6083/doc-renderer/internal/httpx"
 	"github.com/team6083/doc-renderer/internal/metrics"
 	"github.com/team6083/doc-renderer/internal/ops"
 	"github.com/team6083/doc-renderer/internal/render"
@@ -62,12 +63,17 @@ func run() error {
 		}
 	}
 	m := metrics.New()
-	if _, err = render.New(render.Options{
+	renderer, err := render.New(render.Options{
 		Assets: assets, Timeout: cfg.RenderTimeout, Concurrency: cfg.RenderConcurrency, Metrics: m,
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
-	handler := httpx.Wrap(httpx.NewMux(), httpx.Options{Logger: logger, Metrics: m, Version: version, Commit: commit})
+	handler := api.NewRouter(api.Deps{
+		Logger: logger, Metrics: m, Catalog: catalog, Renderer: renderer,
+		Authenticator: auth.NewVerifier(cfg, auth.VerifierOptions{Logger: logger}),
+		Version:       version, Commit: commit,
+	})
 
 	rc := ops.RunConfig{
 		Logger: logger, API: handler, APIAddr: cfg.ListenAddr,
