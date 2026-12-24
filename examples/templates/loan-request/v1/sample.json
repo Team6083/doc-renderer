@@ -1,0 +1,22 @@
+{
+  "number": "LOAN-2501-001",
+  "issueDate": "2026-01-05",
+  "startDate": "2026-01-10",
+  "endDate": "2026-01-24",
+  "borrowerUnit": "個人",
+  "contactName": "王小明",
+  "contactPhone": "0900-000-000",
+  "packaging": "散裝",
+  "items": [
+    {
+      "name": "無刷馬達",
+      "quantity": 4,
+      "partNumber": "EX-23-P-0401",
+      "vendor": "範例商行",
+      "vendorPartNumber": "MTR-0001",
+      "note": "含固定螺絲"
+    },
+    { "name": "六角扳手組", "quantity": 1 }
+  ],
+  "note": "歸還前請先清點數量。"
+}

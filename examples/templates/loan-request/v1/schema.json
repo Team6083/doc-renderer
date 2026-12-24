@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "loan-request v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "number", "issueDate", "startDate", "endDate", "borrowerUnit",
+    "contactName", "contactPhone", "packaging", "items"
+  ],
+  "properties": {
+    "number": { "description": "單號", "type": "string", "pattern": "^[A-Z0-9-]{1,32}$" },
+    "issueDate": { "description": "開單日期", "type": "string", "format": "date" },
+    "startDate": { "description": "借用開始日期", "type": "string", "format": "date" },
+    "endDate": { "description": "借用結束日期", "type": "string", "format": "date" },
+    "borrowerUnit": { "description": "借用單位，例如「個人」", "$ref": "#/$defs/line", "maxLength": 100 },
+    "contactName": { "description": "聯絡人", "$ref": "#/$defs/line", "maxLength": 50 },
+    "contactPhone": { "description": "聯絡電話", "$ref": "#/$defs/line", "maxLength": 30 },
+    "packaging": { "description": "包裝方式，例如「散裝」", "$ref": "#/$defs/line", "maxLength": 100 },
+    "items": {
+      "description": "借用物品",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": { "$ref": "#/$defs/item" }
+    },
+    "note": { "description": "備註，可換行；沒有時印「無」", "type": "string", "maxLength": 1000 }
+  },
+  "$defs": {
+    "line": {
+      "description": "單行文字，前後不可有空白",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\s\\p{Z}]([^\\t\\r\\n]*[^\\s\\p{Z}])?$"
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "quantity"],
+      "properties": {
+        "name": { "description": "品名", "$ref": "#/$defs/line", "maxLength": 100 },
+        "quantity": { "description": "數量", "type": "integer", "minimum": 1, "maximum": 999999 },
+        "partNumber": { "description": "料號", "$ref": "#/$defs/line", "maxLength": 64 },
+        "vendor": { "description": "廠商", "$ref": "#/$defs/line", "maxLength": 50 },
+        "vendorPartNumber": { "description": "廠商料號", "$ref": "#/$defs/line", "maxLength": 64 },
+        "note": { "description": "備註", "$ref": "#/$defs/line", "maxLength": 200 }
+      }
+    }
+  }
+}

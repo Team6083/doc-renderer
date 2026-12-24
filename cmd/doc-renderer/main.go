@@ -10,9 +10,12 @@ import (
 	"syscall"
 
 	"github.com/team6083/doc-renderer/internal/config"
+	"github.com/team6083/doc-renderer/internal/glyphs"
 	"github.com/team6083/doc-renderer/internal/httpx"
 	"github.com/team6083/doc-renderer/internal/metrics"
 	"github.com/team6083/doc-renderer/internal/ops"
+	"github.com/team6083/doc-renderer/internal/render"
+	"github.com/team6083/doc-renderer/internal/template"
 )
 
 // Set at build time with -ldflags "-X main.version=... -X main.commit=...".
@@ -20,6 +23,11 @@ var (
 	version = "dev"
 	commit  = "unknown"
 )
+
+// assetsDir holds the Typst binary, fonts and packages (see
+// scripts/fetch-assets.sh). It is fixed by the image, so it is not a setting;
+// override it with -ldflags "-X main.assetsDir=..." to run from source.
+var assetsDir = "/opt/doc-renderer"
 
 func main() {
 	if err := run(); err != nil {
@@ -39,7 +47,26 @@ func run() error {
 	attrs := append([]slog.Attr{slog.String("version", version), slog.String("commit", commit)}, cfg.Attrs()...)
 	logger.LogAttrs(context.Background(), slog.LevelInfo, "starting", attrs...)
 
+	assets := render.Assets{Dir: assetsDir}
+	chars, err := glyphs.Load(assets.TextFonts()...)
+	if err != nil {
+		return err
+	}
+	catalog, err := template.Load(cfg.TemplatesDir, chars)
+	if err != nil {
+		return err
+	}
+	for _, t := range catalog.Templates() {
+		for _, v := range t.Versions {
+			logger.Info("template loaded", "template", v.Template, "version", v.Number)
+		}
+	}
 	m := metrics.New()
+	if _, err = render.New(render.Options{
+		Assets: assets, Timeout: cfg.RenderTimeout, Concurrency: cfg.RenderConcurrency, Metrics: m,
+	}); err != nil {
+		return err
+	}
 	handler := httpx.Wrap(httpx.NewMux(), httpx.Options{Logger: logger, Metrics: m, Version: version, Commit: commit})
 
 	rc := ops.RunConfig{
