@@ -1,0 +1,63 @@
+# Writing templates
+
+A document type is a directory; the service needs no change for a new one.
+[`examples/templates`](../examples/templates) has two complete examples.
+
+```
+<TEMPLATES_DIR>/<template>/v<n>/
+  template.json   {"name": "...", "description": "..."}, shown in the template list
+  main.typ        entry point; reads the data with json("data.json")
+  schema.json     JSON Schema (draft 2020-12) of the data
+  sample.json     fictional data that matches the schema
+  assets/         logos and other files, optional
+```
+
+Template names use lowercase letters, digits and single hyphens. Names starting with a dot
+are ignored and symlinks are followed, so a mounted Kubernetes ConfigMap works. All
+templates are read and checked at startup: a missing file, an invalid schema or a sample
+that does not match stops the service, with all problems listed at once.
+
+## Rules
+
+* **Never change a published version.** Add `v<n+1>` instead; callers choose the version.
+* **Everything that varies comes from the data.** Do not use `datetime.today()`, and set
+  `#set document(date: none)`, so printing the same data again gives the same file.
+* **Never pass data to `eval`.** Data printed as a string is not interpreted.
+* **Text settings:** `#set text(font: "Noto Sans CJK TC", fallback: false, lang: "zh",
+  region: "TW")`. Regular and Bold are available; do not fake other weights.
+* **Only fonts and packages of the image exist.** Those are listed in
+  `scripts/fetch-assets.sh`; the only package is `@preview/tiaoma:0.4.0` (barcodes).
+* **Text written in the template itself** is not checked for missing glyphs; look at the
+  result.
+
+## Schema
+
+* The top level is an object, and every object schema has `"additionalProperties": false`,
+  so misspelled fields are reported.
+* `$ref` works only within the file. `format` is enforced.
+* Set `maxLength` and `maxItems` so that the longest input still fits the layout.
+* For single-line text use the `line` definition of the examples. Its pattern rejects line
+  breaks, tabs and surrounding whitespace; the last is reported as
+  `surrounding_whitespace`.
+* Send amounts as decimal strings.
+
+The service itself rejects control characters except line breaks and tabs, and characters
+the fonts cannot print (`unsupported_character`).
+
+## Layout pitfalls
+
+* Typst prints nothing for a tab. Replace tabs with spaces in multi-line fields.
+* A long run without spaces or hyphens does not wrap and leaves its table cell. The
+  `wrap` function in the examples adds break opportunities.
+
+## Trying it out
+
+```sh
+dir=examples/templates/receipt/v1
+cp $dir/sample.json $dir/data.json
+.assets/bin/typst compile --font-path .assets/fonts --ignore-system-fonts \
+  --package-path .assets/packages $dir/main.typ receipt.pdf
+rm $dir/data.json   # reserved name: the service refuses to start with it
+```
+
+Check the longest allowed input as well as the sample, page by page.

@@ -41,12 +41,11 @@ const (
 
 	// maxDepth bounds directory nesting, which also ends symlink cycles.
 	maxDepth = 8
-	// maxVersion keeps version numbers to six digits.
-	maxVersion = 999999
 )
 
 var (
-	nameRe    = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	nameRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	// At most six digits, as documented in api/openapi.yaml.
 	versionRe = regexp.MustCompile(`^v([1-9][0-9]{0,5})$`)
 )
 
