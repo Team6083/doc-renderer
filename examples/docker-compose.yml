@@ -1,0 +1,28 @@
+# Local run with the example templates, restricted the way a cluster would:
+# read-only root file system, no capabilities, a size-limited /tmp.
+#
+#   cd examples
+#   OIDC_ISSUER=https://keycloak.example.com/realms/example docker compose up --build
+#
+# The API (8080) and the ops server (9090: /healthz, /readyz, /metrics) are
+# published on 127.0.0.1 only. Local changes go in docker-compose.override.yml,
+# which is git-ignored.
+services:
+  doc-renderer:
+    build:
+      context: ..
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9090:9090"
+    environment:
+      OIDC_ISSUER: ${OIDC_ISSUER:?set OIDC_ISSUER}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-doc-renderer-api}
+      ALLOWED_ROLES: ${ALLOWED_ROLES:-doc-renderer-api:render}
+      TEMPLATES_DIR: /templates
+    volumes:
+      - ./templates:/templates:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

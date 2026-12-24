@@ -1,0 +1,10 @@
+.git
+.github
+.assets
+.env
+.env.*
+docs
+examples
+*.md
+Dockerfile
+.dockerignore
