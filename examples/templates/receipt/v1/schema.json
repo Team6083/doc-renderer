@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "receipt v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["number", "className", "payerName", "itemName", "amount", "year"],
+  "properties": {
+    "number": {
+      "description": "單號，印成 Code 128 條碼",
+      "type": "string",
+      "pattern": "^[A-Z0-9-]{1,32}$"
+    },
+    "className": { "description": "班級", "$ref": "#/$defs/line", "maxLength": 30 },
+    "payerName": { "description": "姓名", "$ref": "#/$defs/line", "maxLength": 50 },
+    "itemName": { "description": "款項名稱", "$ref": "#/$defs/line", "maxLength": 100 },
+    "amount": {
+      "description": "新台幣整數金額，不含千分位",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,11})$"
+    },
+    "year": { "description": "西元年", "type": "integer", "minimum": 1900, "maximum": 9999 }
+  },
+  "$defs": {
+    "line": {
+      "description": "單行文字，前後不可有空白",
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\s\\p{Z}]([^\\t\\r\\n]*[^\\s\\p{Z}])?$"
+    }
+  }
+}

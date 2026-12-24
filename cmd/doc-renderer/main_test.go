@@ -6,14 +6,18 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/team6083/doc-renderer/internal/testutil"
 )
 
 // The test binary doubles as the program: with DR_TEST_RUN_MAIN=1 it runs
 // main() instead of the tests, so the real process exit status can be checked.
 func TestMain(m *testing.M) {
 	if os.Getenv("DR_TEST_RUN_MAIN") == "1" {
+		assetsDir = testutil.RepoPath(".assets")
 		main()
 		return
 	}
@@ -61,11 +65,25 @@ func TestPortInUseExitsOne(t *testing.T) {
 	}
 }
 
+func TestInvalidTemplatesExitOne(t *testing.T) {
+	testutil.Assets(t)
+	dir := t.TempDir()
+	for _, d := range []string{"a/v1", "b/v1"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, stderr := runMain(t, append(validEnv(t), "TEMPLATES_DIR="+dir)...)
+	if code != 1 || !strings.Contains(stderr, "a/v1: schema.json is missing") || !strings.Contains(stderr, "b/v1: main.typ is missing") {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+}
+
 func validEnv(t *testing.T) []string {
 	t.Helper()
 	return []string{
 		"OIDC_ISSUER=https://idp.example.test/realms/x",
 		"OIDC_AUDIENCE=doc-renderer-api",
-		"TEMPLATES_DIR=" + t.TempDir(),
+		"TEMPLATES_DIR=" + testutil.ExampleTemplates(),
 	}
 }
