@@ -1,0 +1,21 @@
+# Planning notes, kept out of the repository
+/doc-renderer 實作規劃.md
+
+# Binaries
+/bin/
+/doc-renderer
+*.test
+*.out
+
+# Typst, fonts and packages downloaded by scripts/fetch-assets.sh
+/.assets/
+
+# Local configuration
+.env
+.env.local
+examples/docker-compose.override.yml
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store

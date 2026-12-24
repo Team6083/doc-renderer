@@ -1,0 +1,282 @@
+openapi: 3.1.0
+info:
+  title: doc-renderer
+  version: 1.0.0
+  description: |
+    Renders PDF documents from a named template and JSON data. The caller names the
+    template and its version, posts the data, and gets the PDF back in the response.
+    Nothing is stored.
+
+    Error responses use one envelope: `{"error": {"code", "message", "details"}}`.
+    `code` is stable; `message` is an English fallback text.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /
+security:
+  - bearerAuth: []
+tags:
+  - name: render
+    description: Produce documents.
+  - name: templates
+    description: Discover templates and their input fields.
+paths:
+  /api/v1/render/{template}:
+    post:
+      tags: [render]
+      operationId: renderDocument
+      summary: Render a PDF
+      description: |
+        The request body is the template data itself, without a wrapper. It must match the
+        JSON Schema returned by `GET /api/v1/templates/{template}/schema` for the same
+        version; unknown fields are rejected. At most 1 MiB.
+
+        All problems with the data are reported together in `details.fields`. Besides the
+        shared field codes, `unsupported_character` means the bundled font has no glyph
+        for a character of the value; the message names the character and its code point.
+
+        If the caller disconnects, rendering stops.
+      parameters:
+        - $ref: '#/components/parameters/Template'
+        - $ref: '#/components/parameters/Version'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: The fields of the template version, see its JSON Schema.
+            example:
+              number: TEST-2501-001
+              className: 測試班
+              payerName: 王小明
+              itemName: 測試課程
+              amount: '2500'
+              year: 2026
+      responses:
+        '200':
+          description: The document.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestID' }
+            X-App-Version: { $ref: '#/components/headers/AppVersion' }
+            X-App-Commit: { $ref: '#/components/headers/AppCommit' }
+            Content-Disposition:
+              description: Always `attachment; filename="<template>.pdf"`.
+              schema: { type: string }
+            Cache-Control:
+              description: Always `no-store`; documents may contain personal data.
+              schema: { type: string }
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/MissingRole' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413':
+          description: "`payload_too_large`: the body is larger than 1 MiB."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503':
+          description: |
+            `renderer_busy`: no render slot became free in time; try again later.
+            `upstream_unavailable`: the identity provider's signing keys are not available.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '504':
+          description: "`render_timeout`: the document did not render in time."
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /api/v1/templates:
+    get:
+      tags: [templates]
+      operationId: listTemplates
+      summary: List templates and their versions
+      description: Every loaded template, sorted by name. The list is not paginated.
+      responses:
+        '200':
+          description: The templates.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestID' }
+            X-App-Version: { $ref: '#/components/headers/AppVersion' }
+            X-App-Commit: { $ref: '#/components/headers/AppCommit' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TemplateList' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/MissingRole' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/UpstreamUnavailable' }
+  /api/v1/templates/{template}/schema:
+    get:
+      tags: [templates]
+      operationId: getTemplateSchema
+      summary: Get the JSON Schema of a template version
+      parameters:
+        - $ref: '#/components/parameters/Template'
+        - $ref: '#/components/parameters/Version'
+      responses:
+        '200':
+          description: A JSON Schema (draft 2020-12) describing the render request body.
+          headers:
+            X-Request-ID: { $ref: '#/components/headers/RequestID' }
+            X-App-Version: { $ref: '#/components/headers/AppVersion' }
+            X-App-Commit: { $ref: '#/components/headers/AppCommit' }
+          content:
+            application/schema+json:
+              schema:
+                type: object
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/MissingRole' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/Internal' }
+        '503': { $ref: '#/components/responses/UpstreamUnavailable' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token from the configured OpenID Connect issuer whose `aud` contains this
+        service's audience, held by a caller with one of the allowed roles.
+  parameters:
+    Template:
+      name: template
+      in: path
+      required: true
+      description: Template name.
+      schema: { type: string }
+      example: receipt
+    Version:
+      name: version
+      in: query
+      required: true
+      description: |
+        Template version. There is no default: a new version of a template never changes
+        what an existing caller gets.
+      schema: { type: integer, minimum: 1, maximum: 999999 }
+      example: 1
+  headers:
+    RequestID:
+      description: The caller's `X-Request-ID`, or a generated one.
+      schema: { type: string }
+    AppVersion:
+      description: Version of the running service.
+      schema: { type: string }
+    AppCommit:
+      description: Commit of the running service.
+      schema: { type: string }
+  responses:
+    InvalidRequest:
+      description: "`invalid_request`: the version or the data is not valid; see `details.fields`."
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              code: invalid_request
+              message: Request validation failed.
+              details:
+                fields:
+                  - { field: 'items[2].name', code: required, message: Field is required. }
+    Unauthenticated:
+      description: "`unauthenticated`: the token is missing, invalid, expired or for another audience."
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    MissingRole:
+      description: "`missing_role`: the caller has none of the allowed roles."
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: "`not_found`: no such template or version."
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Internal:
+      description: "`internal_error`: details are only in the service log."
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    UpstreamUnavailable:
+      description: "`upstream_unavailable`: the identity provider's signing keys are not available."
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    TemplateList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Template' }
+    Template:
+      type: object
+      additionalProperties: false
+      required: [template, versions]
+      properties:
+        template:
+          type: string
+          description: The name used in request paths.
+        versions:
+          type: array
+          minItems: 1
+          description: Available versions, oldest first.
+          items: { $ref: '#/components/schemas/TemplateVersion' }
+    TemplateVersion:
+      type: object
+      additionalProperties: false
+      required: [version, name, description]
+      properties:
+        version: { type: integer, minimum: 1 }
+        name:
+          type: string
+          description: Display name.
+        description: { type: string }
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, details]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details:
+              type: object
+              properties:
+                fields:
+                  type: array
+                  items: { $ref: '#/components/schemas/FieldError' }
+                maxBytes:
+                  type: integer
+                  description: The body limit, with `payload_too_large`.
+    FieldError:
+      type: object
+      additionalProperties: false
+      required: [field, code, message]
+      properties:
+        field:
+          type: string
+          description: JSON path such as `items[2].name`, or `$` for the whole body.
+        code:
+          type: string
+          description: |
+            One of `required`, `invalid`, `too_long`, `too_short`, `out_of_range`,
+            `surrounding_whitespace`, `duplicate`, `unknown_field`, `unsupported_character`.
+        message: { type: string }

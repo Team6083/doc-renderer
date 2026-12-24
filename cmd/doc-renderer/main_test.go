@@ -1,0 +1,71 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"net"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+// The test binary doubles as the program: with DR_TEST_RUN_MAIN=1 it runs
+// main() instead of the tests, so the real process exit status can be checked.
+func TestMain(m *testing.M) {
+	if os.Getenv("DR_TEST_RUN_MAIN") == "1" {
+		main()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func runMain(t *testing.T, env ...string) (int, string) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append([]string{"DR_TEST_RUN_MAIN=1", "PATH=" + os.Getenv("PATH")}, env...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return ee.ExitCode(), stderr.String()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return 0, stderr.String()
+}
+
+func TestInvalidConfigurationListsEverythingAndExitsOne(t *testing.T) {
+	code, stderr := runMain(t, "LOG_LEVEL=loud", "RENDER_CONCURRENCY=0")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	for _, want := range []string{"OIDC_ISSUER", "OIDC_AUDIENCE", "TEMPLATES_DIR", "LOG_LEVEL", "RENDER_CONCURRENCY"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr does not mention %s:\n%s", want, stderr)
+		}
+	}
+}
+
+func TestPortInUseExitsOne(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	code, stderr := runMain(t, append(validEnv(t), "LISTEN_ADDR="+ln.Addr().String(), "METRICS_LISTEN_ADDR=off")...)
+	if code != 1 || !strings.Contains(stderr, "listen on") {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+}
+
+func validEnv(t *testing.T) []string {
+	t.Helper()
+	return []string{
+		"OIDC_ISSUER=https://idp.example.test/realms/x",
+		"OIDC_AUDIENCE=doc-renderer-api",
+		"TEMPLATES_DIR=" + t.TempDir(),
+	}
+}
