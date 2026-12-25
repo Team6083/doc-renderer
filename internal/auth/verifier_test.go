@@ -164,6 +164,83 @@ func TestUnknownKidRefetchAndRotation(t *testing.T) {
 	}
 }
 
+func TestStaleKeysAreReloadedAndRetiredKeysRejected(t *testing.T) {
+	iss, v, clk := setup(t, "")
+	ctx := context.Background()
+	tk := iss.Token("u1")
+	tk.Expiry = time.Now().Add(2 * auth.KeyMaxAge)
+	old := iss.Sign(t, tk)
+	if _, err := v.Verify(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	iss.RotateKey(t)
+	iss.RetireOldKeys()
+
+	// Before KeyMaxAge the cached keys are trusted as they are.
+	clk.advance(auth.KeyMaxAge - time.Second)
+	if _, err := v.Verify(ctx, old); err != nil {
+		t.Fatalf("fresh keys not used: %v", err)
+	}
+	if got := iss.JWKSFetches(); got != 1 {
+		t.Fatalf("jwks fetches = %d before the keys went stale, want 1", got)
+	}
+
+	// After it, a request triggers a background reload; once that is done the
+	// retired key is rejected.
+	clk.advance(2 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		_, err := v.Verify(ctx, old)
+		if errors.Is(err, auth.ErrUnauthenticated) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a retired key was still accepted after KeyMaxAge")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := v.Verify(ctx, iss.Sign(t, iss.Token("u1"))); err != nil {
+		t.Fatalf("current key rejected after the reload: %v", err)
+	}
+	if got := iss.JWKSFetches(); got != 2 {
+		t.Fatalf("jwks fetches = %d, want 2", got)
+	}
+}
+
+func TestStaleKeysKeptWhileIdPDown(t *testing.T) {
+	iss, v, clk := setup(t, "")
+	ctx := context.Background()
+	verify := func() {
+		t.Helper()
+		if _, err := v.Verify(ctx, iss.Sign(t, iss.Token("u1"))); err != nil {
+			t.Fatalf("stale keys dropped while the IdP is down: %v", err)
+		}
+	}
+	verify()
+	iss.SetDown(true)
+	clk.advance(auth.KeyMaxAge + time.Second)
+	verify() // starts the reload, which fails
+	deadline := time.Now().Add(5 * time.Second)
+	for iss.JWKSFetches() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("no reload attempted after KeyMaxAge")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond) // let the failed reload finish
+	for i := 0; i < 10; i++ {
+		verify()
+	}
+	time.Sleep(50 * time.Millisecond)
+	// One reload attempt, not one per request (RefetchInterval).
+	if got := iss.JWKSFetches(); got != 2 {
+		t.Fatalf("jwks fetches = %d, want 2 (initial load and one failed reload)", got)
+	}
+}
+
 func TestIdPDownWithCache(t *testing.T) {
 	iss, v, clk := setup(t, "")
 	ctx := context.Background()

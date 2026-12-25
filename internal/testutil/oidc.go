@@ -87,6 +87,14 @@ func (i *Issuer) addKey(tb testing.TB) {
 // stay published, as during a real rotation.
 func (i *Issuer) RotateKey(tb testing.TB) { i.addKey(tb) }
 
+// RetireOldKeys stops publishing every key but the current signing key, as
+// when an administrator removes a key from the realm.
+func (i *Issuer) RetireOldKeys() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.keys = i.keys[len(i.keys)-1:]
+}
+
 // SetDown makes discovery and the JWKS endpoint answer 500.
 func (i *Issuer) SetDown(down bool) {
 	i.mu.Lock()

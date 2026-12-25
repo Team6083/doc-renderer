@@ -19,7 +19,7 @@ Formats:
 | `METRICS_LISTEN_ADDR` | `:9090` | no | `host:port` or `off` | Address of the ops server (`/healthz`, `/readyz`, `/metrics`). `off` disables it. |
 | `LOG_LEVEL` | `info` | no | `debug`, `info`, `warn`, `error` | Log level. Other values are rejected. |
 | `SHUTDOWN_TIMEOUT` | `30s` | no | positive duration | How long in-flight requests may run after SIGTERM. |
-| `OIDC_ISSUER` | none | yes | `http(s)` URL | Issuer URL of the Keycloak realm. Discovery and signing keys are fetched on the first token, so the service starts even if the identity provider is down. |
+| `OIDC_ISSUER` | none | yes | `http(s)` URL | Issuer URL of the Keycloak realm. Discovery and signing keys are fetched on the first token, so the service starts even if the identity provider is down. The keys are reloaded in the background every 15 minutes, so a key removed from the realm stops being accepted; if the reload fails, the cached keys stay in use. |
 | `OIDC_AUDIENCE` | none | yes | string | Value the access token's `aud` must contain (`doc-renderer-api`). |
 | `OIDC_CLOCK_SKEW` | `60s` | no | non-negative duration | Tolerance for `exp` and `nbf`. |
 | `ALLOWED_ROLES` | unset (no restriction) | no, but set it | role list | Roles that may use the service, normally `doc-renderer-api:render`. Others get 403 `missing_role`. A caller with an allowed role may use every template. |
