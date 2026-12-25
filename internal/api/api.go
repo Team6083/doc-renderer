@@ -73,6 +73,10 @@ type handler func(w http.ResponseWriter, r *http.Request) error
 func (a *app) authenticated(h handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, err := a.Authenticator.Authenticate(r); err != nil {
+			// Without the reason a misconfigured caller or audience is
+			// invisible: the access log only shows 401 or 403.
+			a.Logger.LogAttrs(r.Context(), slog.LevelWarn, "authentication failed",
+				slog.String("reason", auth.LogReason(err)), slog.String("request_id", httpx.RequestID(r.Context())))
 			httpx.WriteError(w, auth.AsAPIError(err))
 			return
 		}

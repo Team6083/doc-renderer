@@ -54,7 +54,7 @@ jobs:
         with:
           node-version: lts/*
       - name: Lint OpenAPI
-        run: npx --yes @redocly/cli@latest lint api/openapi.yaml --format=stylish
+        run: npx --yes @redocly/cli@2.99.0 lint api/openapi.yaml --format=stylish
 
   docker:
     runs-on: ubuntu-latest

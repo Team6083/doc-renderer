@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
@@ -25,6 +27,9 @@ const (
 	// RefetchInterval is the minimum time between two JWKS refetches caused by
 	// unknown key ids (process-wide).
 	RefetchInterval = time.Minute
+	// KeyMaxAge is how long a loaded JWKS is used before it is reloaded in the
+	// background, so keys the IdP has removed stop being accepted.
+	KeyMaxAge = 15 * time.Minute
 	// initialBackoff limits how often a verifier with no usable keys retries
 	// the IdP, so a down IdP is not hit by every request.
 	initialBackoff = 5 * time.Second
@@ -63,6 +68,9 @@ type Verifier struct {
 	jwksURI     string
 	lastRefetch time.Time // last unknown-kid refetch attempt
 	lastFailure time.Time // last failed initial load
+	loadedAt    time.Time // when keys were last loaded
+
+	refreshing atomic.Bool // a background reload is running
 }
 
 type usableKey struct {
@@ -134,7 +142,7 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Principal, error) {
 		Time:        v.now(),
 	}, v.cfg.OIDCClockSkew)
 	if err != nil {
-		return nil, unauthenticated("claim check failed", err)
+		return nil, unauthenticated(claimFailure(err), err)
 	}
 	if std.Subject == "" {
 		return nil, unauthenticated("sub missing", nil)
@@ -147,6 +155,25 @@ func (v *Verifier) Verify(ctx context.Context, raw string) (*Principal, error) {
 		return nil, &Error{Kind: ErrMissingRole, Reason: "no ALLOWED_ROLES role"}
 	}
 	return &Principal{Sub: std.Subject}, nil
+}
+
+// claimFailure names the failed standard claim check in fixed words, so the
+// reason can be logged.
+func claimFailure(err error) string {
+	switch {
+	case errors.Is(err, jwt.ErrInvalidIssuer):
+		return "iss does not match OIDC_ISSUER"
+	case errors.Is(err, jwt.ErrInvalidAudience):
+		return "aud does not contain OIDC_AUDIENCE"
+	case errors.Is(err, jwt.ErrExpired):
+		return "token expired"
+	case errors.Is(err, jwt.ErrNotValidYet):
+		return "token not valid yet (nbf)"
+	case errors.Is(err, jwt.ErrIssuedInTheFuture):
+		return "token issued in the future (iat)"
+	default:
+		return "claim check failed"
+	}
 }
 
 // allowed reports whether the token has any of ALLOWED_ROLES, or whether there
@@ -177,6 +204,7 @@ func (v *Verifier) keyFor(ctx context.Context, kid string) (usableKey, error) {
 			return usableKey{}, err
 		}
 	}
+	v.refreshIfStale(ctx)
 	if k, ok := v.find(kid); ok {
 		return k, nil
 	}
@@ -185,6 +213,22 @@ func (v *Verifier) keyFor(ctx context.Context, kid string) (usableKey, error) {
 		return k, nil
 	}
 	return usableKey{}, unauthenticated("unknown key id", nil)
+}
+
+// refreshIfStale starts a background reload once the keys are older than
+// KeyMaxAge. The request that notices goes on with the current keys, and a
+// failed reload keeps them (retried at most once per RefetchInterval).
+func (v *Verifier) refreshIfStale(ctx context.Context) {
+	v.mu.RLock()
+	stale := v.now().Sub(v.loadedAt) >= KeyMaxAge
+	v.mu.RUnlock()
+	if !stale || !v.refreshing.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer v.refreshing.Store(false)
+		_ = v.refresh(ctx, false)
+	}()
 }
 
 func (v *Verifier) isLoaded() bool {
@@ -212,7 +256,8 @@ func (v *Verifier) find(kid string) (usableKey, bool) {
 
 // refresh loads discovery and the JWKS. initial is true when there is no
 // usable key yet: a failure then is ErrUpstream. Otherwise it is a
-// rate-limited refetch and failures are swallowed.
+// rate-limited refetch (unknown kid or stale keys) and the old keys are kept
+// on failure.
 func (v *Verifier) refresh(ctx context.Context, initial bool) error {
 	v.fetchMu.Lock()
 	defer v.fetchMu.Unlock()
@@ -263,7 +308,7 @@ func (v *Verifier) refresh(ctx context.Context, initial bool) error {
 		}
 		return err // keep old keys
 	}
-	v.keys, v.loaded, v.jwksURI = keys, true, uri
+	v.keys, v.loaded, v.jwksURI, v.loadedAt = keys, true, uri, now
 	return nil
 }
 

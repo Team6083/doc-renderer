@@ -236,6 +236,16 @@ func TestAuthentication(t *testing.T) {
 	}
 }
 
+func TestAuthenticationFailureReasonIsLogged(t *testing.T) {
+	e := newEnv(t, options{})
+	if r := e.do(t, "GET", "/api/v1/templates", e.issuer.WrongAudience(t, "u"), ""); r.StatusCode != 401 {
+		t.Fatalf("%d %s", r.StatusCode, r.body)
+	}
+	if l := e.logs.String(); !strings.Contains(l, `"msg":"authentication failed"`) || !strings.Contains(l, "aud does not contain OIDC_AUDIENCE") {
+		t.Fatalf("the log does not say why the token was rejected:\n%s", l)
+	}
+}
+
 func TestIdentityProviderDown(t *testing.T) {
 	e := newEnv(t, options{})
 	e.issuer.SetDown(true)
