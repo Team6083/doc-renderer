@@ -45,8 +45,6 @@ func run() error {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	slog.SetDefault(logger)
-	attrs := append([]slog.Attr{slog.String("version", version), slog.String("commit", commit)}, cfg.Attrs()...)
-	logger.LogAttrs(context.Background(), slog.LevelInfo, "starting", attrs...)
 
 	assets := render.Assets{Dir: assetsDir}
 	chars, err := glyphs.Load(assets.TextFonts()...)
@@ -83,6 +81,11 @@ func run() error {
 		rc.Ops = ops.New(m.Registry, logger, version, commit)
 		rc.OpsAddr = cfg.MetricsListenAddr
 	}
+
+	// Printed once everything that can fail at startup, except listening, has
+	// succeeded.
+	attrs := append([]slog.Attr{slog.String("version", version), slog.String("commit", commit)}, cfg.Attrs()...)
+	logger.LogAttrs(context.Background(), slog.LevelInfo, "starting", attrs...)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()

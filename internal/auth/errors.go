@@ -21,8 +21,11 @@ var (
 	ErrUpstream = errors.New("identity provider unavailable")
 )
 
-// Error is a typed authentication failure. Reason is for logs only and is
-// never sent to the client.
+// Error is a typed authentication failure. Neither Reason nor Cause is sent to
+// the client. Reason is fixed text, or claims of a token whose signature has
+// been verified, so it may be logged. Cause may quote the raw token (for
+// example a JSON syntax error in its header) and must not be logged per
+// request.
 type Error struct {
 	Kind   error
 	Reason string
@@ -68,6 +71,20 @@ func AsAPIError(err error) *httpx.APIError {
 		return e.APIError()
 	}
 	return httpx.Internal()
+}
+
+// LogReason describes an authentication failure for the log. It leaves out
+// Cause, which may quote the raw token; the only token content it can contain
+// is a claim whose signature has been verified (see Error).
+func LogReason(err error) string {
+	var e *Error
+	if !errors.As(err, &e) {
+		return "unexpected error"
+	}
+	if e.Reason == "" {
+		return e.Kind.Error()
+	}
+	return e.Kind.Error() + ": " + e.Reason
 }
 
 func unauthenticated(reason string, cause error) *Error {
