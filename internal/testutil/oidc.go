@@ -95,6 +95,13 @@ func (i *Issuer) RetireOldKeys() {
 	i.keys = i.keys[len(i.keys)-1:]
 }
 
+// RetireAllKeys publishes an empty JWKS.
+func (i *Issuer) RetireAllKeys() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.keys = nil
+}
+
 // SetDown makes discovery and the JWKS endpoint answer 500.
 func (i *Issuer) SetDown(down bool) {
 	i.mu.Lock()

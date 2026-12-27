@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -240,6 +241,43 @@ func TestStaleKeysKeptWhileIdPDown(t *testing.T) {
 		t.Fatalf("jwks fetches = %d, want 2 (initial load and one failed reload)", got)
 	}
 }
+
+func TestEmptyJWKSKeepsKeysAndIsLogged(t *testing.T) {
+	iss := testutil.NewIssuer(t)
+	clk := &clock{t: time.Now()}
+	logged := make(chan string, 10)
+	v := auth.NewVerifier(testutil.Config(t, iss.URL, map[string]string{"ALLOWED_ROLES": ""}), auth.VerifierOptions{
+		Now: clk.now, Logger: slog.New(slog.NewTextHandler(chanWriter(logged), nil)),
+	})
+	ctx := context.Background()
+	tk := iss.Token("u1")
+	tk.Expiry = time.Now().Add(2 * auth.KeyMaxAge)
+	raw := iss.Sign(t, tk)
+	if _, err := v.Verify(ctx, raw); err != nil {
+		t.Fatal(err)
+	}
+	iss.RetireAllKeys()
+	clk.advance(auth.KeyMaxAge + time.Second)
+	if _, err := v.Verify(ctx, raw); err != nil { // starts the reload
+		t.Fatal(err)
+	}
+	select {
+	case l := <-logged:
+		if !strings.Contains(l, "level=WARN") || !strings.Contains(l, "JWKS has no usable signing keys") || !strings.Contains(l, "cached=true") {
+			t.Fatalf("unexpected log line: %s", l)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a JWKS without usable keys was not logged")
+	}
+	if _, err := v.Verify(ctx, raw); err != nil {
+		t.Fatalf("cached keys dropped: %v", err)
+	}
+}
+
+// chanWriter sends each log line to a channel.
+type chanWriter chan string
+
+func (c chanWriter) Write(p []byte) (int, error) { c <- string(p); return len(p), nil }
 
 func TestIdPDownWithCache(t *testing.T) {
 	iss, v, clk := setup(t, "")

@@ -301,7 +301,10 @@ func (v *Verifier) refresh(ctx context.Context, initial bool) error {
 		return err
 	}
 	if len(keys) == 0 {
-		err := fmt.Errorf("JWKS has no usable signing keys")
+		err := errors.New("JWKS has no usable signing keys")
+		// Logged because the cached keys, which the IdP no longer publishes,
+		// stay accepted.
+		v.log.Warn("fetching signing keys failed", slog.String("error", err.Error()), slog.Bool("cached", v.loaded))
 		if initial {
 			v.lastFailure = now
 			return &Error{Kind: ErrUpstream, Reason: "no signing keys", Cause: err}

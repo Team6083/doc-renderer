@@ -73,8 +73,9 @@ func AsAPIError(err error) *httpx.APIError {
 	return httpx.Internal()
 }
 
-// LogReason describes an authentication failure for the log, without any part
-// of the token the caller sent.
+// LogReason describes an authentication failure for the log. It leaves out
+// Cause, which may quote the raw token; the only token content it can contain
+// is a claim whose signature has been verified (see Error).
 func LogReason(err error) string {
 	var e *Error
 	if !errors.As(err, &e) {
