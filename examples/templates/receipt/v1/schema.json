@@ -3,14 +3,14 @@
   "title": "receipt v1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["number", "className", "payerName", "itemName", "amount", "year"],
+  "required": ["number", "payerName", "itemName", "amount", "year"],
   "properties": {
     "number": {
-      "description": "單號，印成 Code 128 條碼",
+      "description": "單號，印成 Code 128 條碼；至少 8 字元，條碼左右的留白才足夠",
       "type": "string",
-      "pattern": "^[A-Z0-9-]{1,32}$"
+      "pattern": "^[A-Z0-9-]{8,20}$"
     },
-    "className": { "description": "班級", "$ref": "#/$defs/line", "maxLength": 30 },
+    "className": { "description": "班級；沒有時不印這一欄", "$ref": "#/$defs/line", "maxLength": 30 },
     "payerName": { "description": "姓名", "$ref": "#/$defs/line", "maxLength": 50 },
     "itemName": { "description": "款項名稱", "$ref": "#/$defs/line", "maxLength": 100 },
     "amount": {

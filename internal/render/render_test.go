@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image/png"
+	"image"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -116,7 +117,7 @@ func pages(t *testing.T, pdf []byte) []string {
 
 func TestReceiptHasTwoCopiesOnOnePage(t *testing.T) {
 	longest := map[string]any{
-		"number": strings.Repeat("W", 32), "className": strings.Repeat("班", 30), "payerName": strings.Repeat("W", 50),
+		"number": strings.Repeat("W", 20), "className": strings.Repeat("班", 30), "payerName": strings.Repeat("W", 50),
 		"itemName": strings.Repeat("測", 100), "amount": "999999999999",
 	}
 	for name, fields := range map[string]map[string]any{"sample": nil, "longest": longest} {
@@ -124,46 +125,131 @@ func TestReceiptHasTwoCopiesOnOnePage(t *testing.T) {
 		if len(pp) != 1 {
 			t.Fatalf("%s: %d pages", name, len(pp))
 		}
-		for _, s := range []string{"收據 RECEIPT", "元整", "收款人簽名", "2026 年"} {
-			if n := strings.Count(pp[0], s); n != 2 {
-				t.Errorf("%s: %q appears %d times, want 2:\n%s", name, s, n, pp[0])
+		for s, want := range map[string]int{
+			"收據 RECEIPT": 2, "付款人": 2, "班級": 2, "款項": 2, "元整": 2, "收款人簽名": 2, "2026 年": 2, "收執聯": 1, "存根聯": 1,
+		} {
+			if n := strings.Count(pp[0], s); n != want {
+				t.Errorf("%s: %q appears %d times, want %d:\n%s", name, s, n, want, pp[0])
 			}
+		}
+		if a, b := strings.Index(pp[0], "收執聯"), strings.Index(pp[0], "存根聯"); a > b {
+			t.Errorf("%s: the copies are in the wrong order:\n%s", name, pp[0])
 		}
 		// The text must end above the signature line in both copies.
 		if a, b := strings.Index(pp[0], "元整"), strings.Index(pp[0], "收款人簽名"); a > b {
 			t.Errorf("%s: text runs into the signature line:\n%s", name, pp[0])
 		}
 	}
-	if s := pages(t, renderExample(t, "receipt", map[string]any{"amount": "1234567"}))[0]; !strings.Contains(s, "1,234,567") {
+	if s := pages(t, renderExample(t, "receipt", map[string]any{"amount": "1234567"}))[0]; !strings.Contains(s, "$1,234,567 ") {
 		t.Errorf("no thousands separators:\n%s", s)
 	}
 }
 
-func TestReceiptBarcodeDecodes(t *testing.T) {
-	for _, number := range []string{"TEST-2501-001", "A", "0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ-01234"} {
-		pdf := renderExample(t, "receipt", map[string]any{"number": number})
-		prefix := filepath.Join(t.TempDir(), "page")
-		// The barcode of the upper copy, at 200 dpi: A4 is 1654 px wide.
-		tool(t, pdf, "pdftoppm", "-r", "200", "-png", "-singlefile", "-x", "500", "-y", "0", "-W", "1154", "-H", "230", "-", prefix)
-		f, err := os.Open(prefix + ".png")
-		if err != nil {
-			t.Fatal(err)
-		}
-		img, err := png.Decode(f)
-		_ = f.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		bmp, err := gozxing.NewBinaryBitmapFromImage(img)
-		if err != nil {
-			t.Fatal(err)
-		}
-		res, err := oned.NewCode128Reader().Decode(bmp, nil)
-		if err != nil {
-			t.Errorf("%s: %v", number, err)
-		} else if res.GetText() != number {
-			t.Errorf("barcode reads %q, want %q", res.GetText(), number)
-		}
+func TestReceiptWithoutClassName(t *testing.T) {
+	e := newRenderer(t, tu.Assets(t), 30*time.Second, 1)
+	v := tu.Examples(t).Find("receipt", 1)
+	d := data(t, v, nil).(map[string]any)
+	delete(d, "className")
+	if errs := v.Validate(d); len(errs) > 0 {
+		t.Fatalf("className is not optional: %+v", errs)
+	}
+	pdf, err := e.Render(context.Background(), v, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := pages(t, pdf)[0]; strings.Contains(s, "班級") {
+		t.Errorf("the row is printed without a value:\n%s", s)
+	}
+}
+
+// raster draws the first page in gray at the given resolution.
+func raster(t *testing.T, pdf []byte, dpi int) *image.Gray {
+	t.Helper()
+	// A PGM file: a short header, then one byte per pixel.
+	out := tool(t, pdf, "pdftoppm", "-r", strconv.Itoa(dpi), "-gray", "-singlefile", "-")
+	var w, h int
+	if _, err := fmt.Sscanf(out, "P5\n%d %d\n255\n", &w, &h); err != nil || len(out) < w*h {
+		t.Fatalf("unexpected image: %v", err)
+	}
+	return &image.Gray{Pix: []byte(out[len(out)-w*h:]), Stride: w, Rect: image.Rect(0, 0, w, h)}
+}
+
+func TestReceiptBarcode(t *testing.T) {
+	const dpi = 508 // 20 pixels per millimeter
+	const mm = 20
+	// Eight digits give the widest bars, 20 mixed characters the narrowest.
+	for _, number := range []string{"TEST-2501-001", "ABCDEFGH", "01234567", "01234567890123456789", "ABCDEFGHIJKLMNOP-0Z9"} {
+		t.Run(number, func(t *testing.T) {
+			t.Parallel()
+			pdf := renderExample(t, "receipt", map[string]any{"number": number})
+			page := raster(t, pdf, dpi)
+			dark := func(x, y int) bool { return page.GrayAt(x, y).Y < 128 }
+
+			// Like a phone camera with few pixels per bar.
+			low := raster(t, pdf, 150)
+			for name, top := range map[string]int{"upper": 0, "lower": low.Bounds().Dy() / 2} {
+				w := low.Bounds().Dx()
+				half := low.SubImage(image.Rect(w/2-w/20, top, w, top+low.Bounds().Dy()/8))
+				bmp, err := gozxing.NewBinaryBitmapFromImage(half)
+				if err != nil {
+					t.Fatal(err)
+				}
+				res, err := oned.NewCode128Reader().Decode(bmp, nil)
+				if err != nil {
+					t.Errorf("%s, %s copy: %v", number, name, err)
+				} else if res.GetText() != number {
+					t.Errorf("%s copy: barcode reads %q, want %q", name, res.GetText(), number)
+				}
+			}
+
+			// A line through the bars, 18 mm below the top edge of the page.
+			w, y := page.Bounds().Dx(), 18*mm
+			left, right := -1, -1
+			for x := range w {
+				if dark(x, y) {
+					if left < 0 {
+						left = x
+					}
+					right = x + 1
+				}
+			}
+			if left < 0 {
+				t.Errorf("%s: no barcode found", number)
+				return
+			}
+			if width := right - left; width < 80*mm-5 || width > 80*mm+5 {
+				t.Errorf("%s: %.2f mm wide, want 80", number, float64(width)/mm)
+			}
+			top, bottom := y, y
+			for dark(left+1, top-1) {
+				top--
+			}
+			for dark(left+1, bottom) {
+				bottom++
+			}
+			if height := bottom - top; height < 15*mm {
+				t.Errorf("%s: bars are %.2f mm high, want at least 15", number, float64(height)/mm)
+			}
+			// Every Code 128 symbol starts with a bar of two modules.
+			start := left
+			for dark(start, y) {
+				start++
+			}
+			if module := float64(start-left) / 2; module*10 > 11*mm {
+				t.Errorf("%s: 11 mm is less than ten times the narrowest bar, %.2f mm", number, module/mm)
+			}
+			if right+11*mm > w {
+				t.Errorf("%s: less than 11 mm to the edge of the paper", number)
+				return
+			}
+			for y := top; y < bottom; y++ {
+				for d := 2; d <= 11*mm; d++ {
+					if dark(left-d, y) || dark(right-1+d, y) {
+						t.Fatalf("%s: something is printed %.2f mm beside the barcode", number, float64(d)/mm)
+					}
+				}
+			}
+		})
 	}
 }
 
@@ -184,13 +270,13 @@ func TestTryReportsErrorsWithoutCountingThem(t *testing.T) {
 	}
 }
 
-func TestLoanRequestPaging(t *testing.T) {
+func TestBorrowRequestPaging(t *testing.T) {
 	for _, n := range []int{1, 20, 100} {
 		items := make([]any, n)
 		for i := range items {
 			items[i] = map[string]any{"name": fmt.Sprintf("測試物品%d", i+1), "quantity": 3, "partNumber": strings.Repeat("LONG-PART-NUMBER", 4)}
 		}
-		pp := pages(t, renderExample(t, "loan-request", map[string]any{"items": items}))
+		pp := pages(t, renderExample(t, "borrow-request", map[string]any{"items": items}))
 		if (n == 1) != (len(pp) == 1) {
 			t.Errorf("%d items: %d pages", n, len(pp))
 		}
@@ -205,7 +291,7 @@ func TestLoanRequestPaging(t *testing.T) {
 		}
 		// pdftotext guesses whether the gap between Chinese and digits is a space.
 		all = strings.ReplaceAll(all, " ", "")
-		if !strings.Contains(all, fmt.Sprintf("共%d件", n)) || !strings.Contains(all, fmt.Sprintf("測試物品%d", n)) {
+		if !strings.Contains(all, fmt.Sprintf("共%d項", n)) || !strings.Contains(all, fmt.Sprintf("測試物品%d", n)) {
 			t.Errorf("%d items: total or last item is missing", n)
 		}
 	}
@@ -214,25 +300,25 @@ func TestLoanRequestPaging(t *testing.T) {
 func TestDataIsPrintedLiterally(t *testing.T) {
 	const s = `#read("/etc/passwd") *x* _y_ $a$ "q" 'r' \ <b> & @z // = [w] ~ -- `
 	items := []any{map[string]any{"name": strings.TrimSpace(s), "quantity": 1}}
-	text := strings.Join(pages(t, renderExample(t, "loan-request", map[string]any{"note": s, "items": items})), "")
+	text := strings.Join(pages(t, renderExample(t, "borrow-request", map[string]any{"note": s, "items": items})), "")
 	if !strings.Contains(text, strings.TrimSpace(s)) {
 		t.Errorf("note is not literal:\n%s", text)
 	}
-	if s := pages(t, renderExample(t, "loan-request", map[string]any{"note": " "}))[0]; !strings.Contains(s, "無") {
+	if s := pages(t, renderExample(t, "borrow-request", map[string]any{"note": " "}))[0]; !strings.Contains(s, "無") {
 		t.Errorf("empty note is not printed as 無:\n%s", s)
 	}
 }
 
 func TestPartNumbersCanBeCopiedFromThePDF(t *testing.T) {
-	if s := tool(t, renderExample(t, "loan-request", nil), "pdftotext", "-layout", "-", "-"); !strings.Contains(s, "EX-23-P-0401") || !strings.Contains(s, "0900-000-000") {
+	if s := tool(t, renderExample(t, "borrow-request", nil), "pdftotext", "-layout", "-", "-"); !strings.Contains(s, "EX-23-P-0401") || !strings.Contains(s, "0900-000-000") {
 		t.Errorf("part number or phone number is broken up:\n%s", s)
 	}
 }
 
 func TestSameDataGivesTheSameBytes(t *testing.T) {
-	a := renderExample(t, "loan-request", nil)
+	a := renderExample(t, "borrow-request", nil)
 	time.Sleep(1100 * time.Millisecond) // PDF dates have a resolution of one second
-	if !bytes.Equal(a, renderExample(t, "loan-request", nil)) {
+	if !bytes.Equal(a, renderExample(t, "borrow-request", nil)) {
 		t.Error("rendering twice gave different files")
 	}
 }

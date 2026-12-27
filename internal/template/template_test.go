@@ -48,7 +48,7 @@ func TestLoadExamples(t *testing.T) {
 	for _, x := range c.Templates() {
 		names = append(names, x.Name)
 	}
-	if !slices.Equal(names, []string{"loan-request", "receipt"}) {
+	if !slices.Equal(names, []string{"borrow-request", "receipt"}) {
 		t.Fatalf("templates = %v", names)
 	}
 	if v := c.Find("receipt", 1); v == nil || v.Name != "收據" || len(v.Schema) == 0 {
@@ -234,7 +234,7 @@ func TestValidateListsAllProblems(t *testing.T) {
 }
 
 func TestValidateNestedPaths(t *testing.T) {
-	got := validate(t, "loan-request", func(m map[string]any) {
+	got := validate(t, "borrow-request", func(m map[string]any) {
 		m["issueDate"] = "2026-02-30"
 		items := make([]any, 12)
 		for i := range items {
@@ -251,13 +251,13 @@ func TestValidateNestedPaths(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}
-	if got := validate(t, "loan-request", func(m map[string]any) { m["items"] = []any{} }); !slices.Equal(got, []string{"items too_short"}) {
+	if got := validate(t, "borrow-request", func(m map[string]any) { m["items"] = []any{} }); !slices.Equal(got, []string{"items too_short"}) {
 		t.Errorf("empty items: %q", got)
 	}
 }
 
 func TestValidateCharacters(t *testing.T) {
-	got := validate(t, "loan-request", func(m map[string]any) {
+	got := validate(t, "borrow-request", func(m map[string]any) {
 		m["contactName"] = "王堃喆𠮷" // rare, but in the font
 		m["note"] = "第一行\r\n\t第二行"
 		m["packaging"] = "箱\u0007"
@@ -268,7 +268,7 @@ func TestValidateCharacters(t *testing.T) {
 	}
 
 	v := testutil.Examples(t).Find("receipt", 1)
-	data, err := template.Decode([]byte(`{"number":"A","className":"a","payerName":"b","itemName":"\ud800😀😀","amount":"1","year":2026}`))
+	data, err := template.Decode([]byte(`{"number":"TEST-0001","className":"a","payerName":"b","itemName":"\ud800😀😀","amount":"1","year":2026}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,8 +284,8 @@ func TestValidateNonObjectAndExtremeNumbers(t *testing.T) {
 	for body, want := range map[string]string{
 		`[]`:   "$ invalid",
 		`null`: "$ invalid",
-		`{"number":"A","className":"a","payerName":"b","itemName":"c","amount":"1","year":1e999999999}`:                       "year out_of_range",
-		`{"number":"A","className":"a","payerName":"b","itemName":"c","amount":"1","year":` + strings.Repeat("9", 5000) + `}`: "year out_of_range",
+		`{"number":"TEST-0001","className":"a","payerName":"b","itemName":"c","amount":"1","year":1e999999999}`:                       "year out_of_range",
+		`{"number":"TEST-0001","className":"a","payerName":"b","itemName":"c","amount":"1","year":` + strings.Repeat("9", 5000) + `}`: "year out_of_range",
 	} {
 		data, err := template.Decode([]byte(body))
 		if err != nil {

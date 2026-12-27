@@ -1,7 +1,7 @@
-// Example loan request form: A4, any number of pages.
+// Example borrow request form: A4, any number of pages.
 #let team = "範例機器人隊"
 #let contact = ("聯絡信箱：hello@example.com", "聯絡電話：00-0000-0000")
-#let form-version = "loan-request v1"
+#let form-version = "物品借用單 V1.0"
 
 #let data = json("data.json")
 
@@ -91,7 +91,7 @@
     ))
     .flatten(),
 )
-#align(right)[共 #data.items.len() 件]
+#align(right)[共 #data.items.len() 項]
 
 #v(1mm)
 #strong[備註]

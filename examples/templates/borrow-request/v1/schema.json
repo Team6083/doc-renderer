@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "loan-request v1",
+  "title": "borrow-request v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -8,7 +8,7 @@
     "contactName", "contactPhone", "packaging", "items"
   ],
   "properties": {
-    "number": { "description": "單號", "type": "string", "pattern": "^[A-Z0-9-]{1,32}$" },
+    "number": { "description": "單號", "type": "string", "pattern": "^[A-Z0-9-]{1,20}$" },
     "issueDate": { "description": "開單日期", "type": "string", "format": "date" },
     "startDate": { "description": "借用開始日期", "type": "string", "format": "date" },
     "endDate": { "description": "借用結束日期", "type": "string", "format": "date" },

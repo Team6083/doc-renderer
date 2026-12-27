@@ -39,7 +39,7 @@ until call -f http://127.0.0.1:9090/readyz >/dev/null 2>&1; do
 done
 token=$(docker logs "$helper" 2>/dev/null | head -n 1)
 
-for t in receipt loan-request; do
+for t in receipt borrow-request; do
 	call -f -H "Authorization: Bearer $token" -H "Content-Type: application/json" --data-binary @- \
 		"http://127.0.0.1:8080/api/v1/render/$t?version=1" \
 		<"$root/examples/templates/$t/v1/sample.json" >"$out/$t.pdf" ||
