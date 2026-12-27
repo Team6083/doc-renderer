@@ -9,6 +9,7 @@ A document type is a directory; the service needs no change for a new one.
   main.typ        entry point; reads the data with json("data.json")
   schema.json     JSON Schema (draft 2020-12) of the data
   sample.json     fictional data that matches the schema
+  *.typ           files that main.typ imports, optional
   assets/         logos and other files, optional
 ```
 
@@ -34,6 +35,10 @@ volume, and use one ConfigMap per template version.
   `scripts/fetch-assets.sh`; the only package is `@preview/tiaoma:0.4.0` (barcodes).
 * **Text written in the template itself** is not checked for missing glyphs; look at the
   result.
+* **A version is self-contained.** The examples share their header, footer, field
+  table and signature lines in `frame.typ`, with a copy in every version directory. Change
+  the copy of a new version only.
+* **Print the version** in a corner, so that a printout tells which template made it.
 
 ## Schema
 
@@ -55,8 +60,10 @@ the fonts cannot print (`unsupported_character`).
   grows as the number gets shorter. Leave blank space of ten times the narrowest bar on
   both sides; shorter numbers have wider bars, so set a minimum length in the schema.
 * Typst prints nothing for a tab. Replace tabs with spaces in multi-line fields.
-* A long run without spaces or hyphens does not wrap and leaves its table cell. The
-  `wrap` function in the examples adds break opportunities.
+* A long word or a row of punctuation does not wrap and leaves its column. The `wrap`
+  function in the examples adds break opportunities where they are needed.
+* Use `block(sticky: true, ...)` for headings and for the text before signature lines, so
+  that a page break does not separate them from what follows.
 
 ## Trying it out
 

@@ -126,7 +126,7 @@ func TestReceiptHasTwoCopiesOnOnePage(t *testing.T) {
 			t.Fatalf("%s: %d pages", name, len(pp))
 		}
 		for s, want := range map[string]int{
-			"收據 RECEIPT": 2, "付款人": 2, "班級": 2, "款項": 2, "元整": 2, "收款人簽名": 2, "2026 年": 2, "收執聯": 1, "存根聯": 1,
+			"RECEIPT": 2, "付款人 PAYER": 2, "款項": 2, "元整": 2, "收款人簽名": 2, "團隊章": 2, "收據 v1": 2, "收執聯": 1, "存根聯": 1,
 		} {
 			if n := strings.Count(pp[0], s); n != want {
 				t.Errorf("%s: %q appears %d times, want %d:\n%s", name, s, n, want, pp[0])
@@ -140,8 +140,16 @@ func TestReceiptHasTwoCopiesOnOnePage(t *testing.T) {
 			t.Errorf("%s: text runs into the signature line:\n%s", name, pp[0])
 		}
 	}
-	if s := pages(t, renderExample(t, "receipt", map[string]any{"amount": "1234567"}))[0]; !strings.Contains(s, "$1,234,567 ") {
+	if s := pages(t, renderExample(t, "receipt", map[string]any{"amount": "1234567"}))[0]; !strings.Contains(s, "NT$ 1,234,567\n") {
 		t.Errorf("no thousands separators:\n%s", s)
+	}
+}
+
+func TestReceiptSealIsOptional(t *testing.T) {
+	for want, fields := range map[int]map[string]any{2: {"showSeal": true}, 0: {"showSeal": false}} {
+		if s := pages(t, renderExample(t, "receipt", fields))[0]; strings.Count(s, "團隊章") != want {
+			t.Errorf("%v: want %d boxes for the seal:\n%s", fields, want, s)
+		}
 	}
 }
 
@@ -157,8 +165,95 @@ func TestReceiptWithoutClassName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := pages(t, pdf)[0]; strings.Contains(s, "班級") {
-		t.Errorf("the row is printed without a value:\n%s", s)
+	if s := pages(t, pdf)[0]; strings.Contains(s, "測試班") || strings.Count(s, "王小明") != 2 {
+		t.Errorf("unexpected payer:\n%s", s)
+	}
+	if s := pages(t, renderExample(t, "receipt", nil))[0]; strings.Count(s, "測試班 王小明") != 2 {
+		t.Errorf("the class is not in front of the name:\n%s", s)
+	}
+}
+
+// Every part of the date is optional; a missing one is left blank for writing.
+func TestReceiptDate(t *testing.T) {
+	e := newRenderer(t, tu.Assets(t), 30*time.Second, 1)
+	v := tu.Examples(t).Find("receipt", 1)
+	for want, date := range map[string]map[string]any{
+		"年月日":         {},
+		"2026年月日":     {"year": 2026},
+		"年3月日":        {"month": 3},
+		"2026年12月日":   {"year": 2026, "month": 12},
+		"2026年12月31日": {"year": 2026, "month": 12, "day": 31},
+	} {
+		d := data(t, v, date).(map[string]any)
+		for _, k := range []string{"year", "month", "day"} {
+			if _, ok := date[k]; !ok {
+				delete(d, k)
+			}
+		}
+		if errs := v.Validate(d); len(errs) > 0 {
+			t.Errorf("%s: %+v", want, errs)
+			continue
+		}
+		pdf, err := e.Render(context.Background(), v, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for line := range strings.Lines(pages(t, pdf)[0]) {
+			if rest, ok := strings.CutPrefix(strings.Join(strings.Fields(line), ""), "日期DATE"); ok && strings.HasPrefix(rest, want) {
+				n++
+			}
+		}
+		if n != 2 {
+			t.Errorf("%q is printed %d times, want 2:\n%s", want, n, pages(t, pdf)[0])
+		}
+	}
+}
+
+func TestReceiptAmountInChineseNumerals(t *testing.T) {
+	for amount, want := range map[string]string{
+		"0": "零", "10": "壹拾", "105": "壹佰零伍", "1050": "壹仟零伍拾", "2500": "貳仟伍佰", "10500": "壹萬零伍佰",
+		"1000000": "壹佰萬", "10010000": "壹仟零壹萬", "100000001": "壹億零壹", "120050030": "壹億貳仟零伍萬零參拾",
+		"999999999999": "玖仟玖佰玖拾玖億玖仟玖佰玖拾玖萬玖仟玖佰玖拾玖",
+	} {
+		t.Run(amount, func(t *testing.T) {
+			t.Parallel()
+			// Without -layout, a wrapped cell is read as one text.
+			out := tool(t, renderExample(t, "receipt", map[string]any{"amount": amount}), "pdftotext", "-", "-")
+			if n := strings.Count(strings.Join(strings.Fields(out), ""), "新台幣"+want+"元整"); n != 2 {
+				t.Errorf("%q is printed %d times, want 2:\n%s", want, n, out)
+			}
+		})
+	}
+}
+
+// The examples have blank space instead of a logo, to the left of the team name.
+func TestLogoIsOptional(t *testing.T) {
+	const team = "範例機器人隊"
+	for _, name := range []string{"receipt", "borrow-request"} {
+		// The distance of the team name from the left edge of the page, in points.
+		left := func(fields map[string]any) float64 {
+			out := tool(t, renderExample(t, name, fields), "pdftotext", "-bbox", "-", "-")
+			for line := range strings.Lines(out) {
+				if _, rest, ok := strings.Cut(line, `xMin="`); ok && strings.Contains(line, team) {
+					value, _, _ := strings.Cut(rest, `"`)
+					x, err := strconv.ParseFloat(value, 64)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return x
+				}
+			}
+			t.Fatalf("%s: no team name:\n%s", name, out)
+			return 0
+		}
+		standard, with, without := left(nil), left(map[string]any{"showLogo": true}), left(map[string]any{"showLogo": false})
+		if standard != with {
+			t.Errorf("%s: the logo is not shown by default", name)
+		}
+		if with-without < 80 {
+			t.Errorf("%s: the space of the logo stays, the name moves by %.0f pt", name, with-without)
+		}
 	}
 }
 
@@ -186,10 +281,11 @@ func TestReceiptBarcode(t *testing.T) {
 			dark := func(x, y int) bool { return page.GrayAt(x, y).Y < 128 }
 
 			// Like a phone camera with few pixels per bar.
-			low := raster(t, pdf, 150)
+			low := raster(t, pdf, 200)
 			for name, top := range map[string]int{"upper": 0, "lower": low.Bounds().Dy() / 2} {
 				w := low.Bounds().Dx()
-				half := low.SubImage(image.Rect(w/2-w/20, top, w, top+low.Bounds().Dy()/8))
+				// The bars are between 34 and 52 mm from the top of each copy.
+				half := low.SubImage(image.Rect(w/2, top+w*34/210, w, top+w*52/210))
 				bmp, err := gozxing.NewBinaryBitmapFromImage(half)
 				if err != nil {
 					t.Fatal(err)
@@ -202,10 +298,11 @@ func TestReceiptBarcode(t *testing.T) {
 				}
 			}
 
-			// A line through the bars, 18 mm below the top edge of the page.
-			w, y := page.Bounds().Dx(), 18*mm
+			// A line through the bars, 42 mm below the top edge of the page. The date
+			// is to the left of the middle.
+			w, y := page.Bounds().Dx(), 42*mm
 			left, right := -1, -1
-			for x := range w {
+			for x := w / 2; x < w; x++ {
 				if dark(x, y) {
 					if left < 0 {
 						left = x
@@ -217,8 +314,8 @@ func TestReceiptBarcode(t *testing.T) {
 				t.Errorf("%s: no barcode found", number)
 				return
 			}
-			if width := right - left; width < 80*mm-5 || width > 80*mm+5 {
-				t.Errorf("%s: %.2f mm wide, want 80", number, float64(width)/mm)
+			if width := right - left; width < 60*mm-5 || width > 60*mm+5 {
+				t.Errorf("%s: %.2f mm wide, want 60", number, float64(width)/mm)
 			}
 			top, bottom := y, y
 			for dark(left+1, top-1) {
@@ -227,8 +324,8 @@ func TestReceiptBarcode(t *testing.T) {
 			for dark(left+1, bottom) {
 				bottom++
 			}
-			if height := bottom - top; height < 15*mm {
-				t.Errorf("%s: bars are %.2f mm high, want at least 15", number, float64(height)/mm)
+			if height := bottom - top; height < 10*mm-5 {
+				t.Errorf("%s: bars are %.2f mm high, want 10", number, float64(height)/mm)
 			}
 			// Every Code 128 symbol starts with a bar of two modules.
 			start := left
@@ -294,6 +391,73 @@ func TestBorrowRequestPaging(t *testing.T) {
 		if !strings.Contains(all, fmt.Sprintf("共%d項", n)) || !strings.Contains(all, fmt.Sprintf("測試物品%d", n)) {
 			t.Errorf("%d items: total or last item is missing", n)
 		}
+	}
+}
+
+// Typst does not break rows of punctuation and long words by itself.
+func TestTextWithoutBreaksStaysInItsColumn(t *testing.T) {
+	const mm = 5 // pixels, at 127 dpi
+	fill := func(pattern string, n int) string { return string([]rune(strings.Repeat(pattern, n))[:n]) }
+	for _, pattern := range []string{"。", "「", "W", "0-", "測。。。。", "é", "測\u00a0試"} {
+		t.Run(pattern, func(t *testing.T) {
+			t.Parallel()
+			// Two-character patterns end in a visible character at even lengths,
+			// "測\u00a0試" at lengths that are not 2 modulo 3.
+			receipt := renderExample(t, "receipt", map[string]any{"payerName": fill(pattern, 49), "itemName": fill(pattern, 100), "className": fill(pattern, 30)})
+			borrow := renderExample(t, "borrow-request", map[string]any{
+				"borrowerUnit": fill(pattern, 100), "contactPhone": fill(pattern, 30), "packaging": fill(pattern, 100), "note": fill(pattern, 1000),
+				"items": []any{map[string]any{"name": fill(pattern, 100), "quantity": 999999, "partNumber": fill(pattern, 64), "note": fill(pattern, 199)}},
+			})
+			for name, c := range map[string]struct {
+				pdf    []byte
+				margin int // blank space at the right edge of the paper
+				from   int // first line to look at: below the barcode, below nothing
+				to     int
+			}{
+				"receipt":        {receipt, 14, 58, 110},
+				"borrow-request": {borrow, 14, 0, 297},
+			} {
+				page := raster(t, c.pdf, 127)
+				w := page.Bounds().Dx()
+				for y := c.from * mm; y < min(c.to*mm, page.Bounds().Dy()); y++ {
+					for x := w - c.margin*mm; x < w; x++ {
+						if page.GrayAt(x, y).Y < 128 {
+							t.Fatalf("%s: text runs into the right margin, %d mm from the top", name, y/mm)
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+// The heading of the note stays with its text, and signature lines never stand
+// on a page of their own, wherever the page breaks fall.
+func TestBorrowRequestEndStaysTogether(t *testing.T) {
+	for n := 20; n <= 42; n++ {
+		t.Run(strconv.Itoa(n), func(t *testing.T) {
+			t.Parallel()
+			items := make([]any, n)
+			for i := range items {
+				items[i] = map[string]any{"name": "測試物品", "quantity": 1}
+			}
+			for _, note := range []string{"短文", strings.Repeat("字", 1000)} {
+				pp := pages(t, renderExample(t, "borrow-request", map[string]any{"items": items, "note": note}))
+				for i, p := range pp {
+					var body []string
+					for line := range strings.Lines(p) {
+						if line = strings.TrimSpace(line); line != "" && !strings.Contains(line, "頁／") {
+							body = append(body, line)
+						}
+					}
+					if len(body) == 0 || strings.Contains(body[0], "借用人簽名") {
+						t.Errorf("page %d of %d has nothing but signature lines", i+1, len(pp))
+					} else if strings.HasPrefix(body[len(body)-1], "備註 NOTE") {
+						t.Errorf("page %d of %d ends with the heading of the note", i+1, len(pp))
+					}
+				}
+			}
+		})
 	}
 }
 

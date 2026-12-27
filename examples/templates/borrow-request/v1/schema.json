@@ -23,7 +23,8 @@
       "maxItems": 500,
       "items": { "$ref": "#/$defs/item" }
     },
-    "note": { "description": "備註，可換行；沒有時印「無」", "type": "string", "maxLength": 1000 }
+    "note": { "description": "備註，可換行；沒有時印「無」", "type": "string", "maxLength": 1000 },
+    "showLogo": { "description": "是否印 logo；沒有時照印", "type": "boolean" }
   },
   "$defs": {
     "line": {
