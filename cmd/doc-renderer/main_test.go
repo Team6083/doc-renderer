@@ -79,6 +79,39 @@ func TestInvalidTemplatesExitOne(t *testing.T) {
 	}
 }
 
+// A template that passes every check but does not compile must stop the service
+// at startup, listed together with the problems of other templates.
+func TestTemplateThatDoesNotCompileExitsOne(t *testing.T) {
+	testutil.Assets(t)
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"template.json": `{"name":"N","description":"D"}`, "sample.json": `{"a":"SAMPLE"}`,
+		"main.typ":    "\n#panic(json(\"data.json\").a)",
+		"schema.json": `{"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","additionalProperties":false,"properties":{"a":{"type":"string"}}}`,
+	} {
+		for _, tmpl := range []string{"broken", "incomplete"} {
+			if tmpl == "incomplete" && name == "main.typ" {
+				continue
+			}
+			p := filepath.Join(dir, tmpl, "v1", name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	code, stderr := runMain(t, append(validEnv(t), "TEMPLATES_DIR="+dir)...)
+	if code != 1 || !strings.Contains(stderr, `broken/v1: rendering sample.json failed: typst exited with 1 (at "main.typ" line 2)`) ||
+		!strings.Contains(stderr, "incomplete/v1: main.typ is missing") {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	if strings.Contains(stderr, "SAMPLE") {
+		t.Errorf("stderr quotes data: %s", stderr)
+	}
+}
+
 func validEnv(t *testing.T) []string {
 	t.Helper()
 	return []string{

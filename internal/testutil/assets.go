@@ -51,7 +51,7 @@ func ExampleTemplates() string { return RepoPath("examples", "templates") }
 // Examples loads the example templates.
 func Examples(tb testing.TB) *template.Catalog {
 	tb.Helper()
-	c, err := template.Load(ExampleTemplates(), Glyphs(tb))
+	c, err := template.Load(ExampleTemplates(), Glyphs(tb), nil)
 	if err != nil {
 		tb.Fatal(err)
 	}

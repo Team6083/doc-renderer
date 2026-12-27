@@ -27,7 +27,7 @@ type Ops struct {
 }
 
 // New creates the ops handler. The servers only start listening once every
-// template is loaded, so readiness depends on nothing but shutdown; identity
+// template is loaded and has rendered its sample, so readiness depends on nothing but shutdown; identity
 // provider availability is deliberately not checked.
 func New(registry *prometheus.Registry, logger *slog.Logger, version, commit string) *Ops {
 	return &Ops{registry: registry, logger: logger, version: version, commit: commit}

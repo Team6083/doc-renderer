@@ -64,7 +64,7 @@ func TestVersionsAreSortedNumerically(t *testing.T) {
 	for _, n := range []int{10, 2, 1} {
 		write(t, root, version(fmt.Sprintf("x/v%d", n)))
 	}
-	c, err := template.Load(root, allChars{})
+	c, err := template.Load(root, allChars{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestLoadConfigMapLayout(t *testing.T) {
 		link("..data/"+f, filepath.Join(root, "form/v1", f))
 	}
 
-	c, err := template.Load(root, allChars{})
+	c, err := template.Load(root, allChars{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestLoadReportsAllProblems(t *testing.T) {
 	for _, m := range []map[string]string{a, b, c, {"Bad_Name/v1/x": "", "d/latest/x": "", "e/README": ""}} {
 		write(t, root, m)
 	}
-	_, err := template.Load(root, allChars{})
+	_, err := template.Load(root, allChars{}, nil)
 	var le *template.LoadError
 	if !errors.As(err, &le) {
 		t.Fatalf("err = %v", err)
@@ -147,7 +147,7 @@ func TestLoadReportsAllProblems(t *testing.T) {
 
 func TestLoadRejectsEmptyOrMissingDirectory(t *testing.T) {
 	for _, dir := range []string{t.TempDir(), "/does/not/exist"} {
-		if _, err := template.Load(dir, allChars{}); err == nil {
+		if _, err := template.Load(dir, allChars{}, nil); err == nil {
 			t.Errorf("Load(%s) succeeded", dir)
 		}
 	}
@@ -159,7 +159,7 @@ func TestLoadEndsSymlinkCycles(t *testing.T) {
 	if err := os.Symlink("..", filepath.Join(root, "x/v1/loop")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := template.Load(root, allChars{}); err == nil {
+	if _, err := template.Load(root, allChars{}, nil); err == nil {
 		t.Fatal("a symlink cycle was accepted")
 	}
 }
@@ -179,7 +179,7 @@ func TestSchemaRules(t *testing.T) {
 		files := version("x/v1")
 		files["x/v1/schema.json"] = schema
 		write(t, root, files)
-		if _, err := template.Load(root, allChars{}); err == nil || !strings.Contains(err.Error(), "schema.json") {
+		if _, err := template.Load(root, allChars{}, nil); err == nil || !strings.Contains(err.Error(), "schema.json") {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}

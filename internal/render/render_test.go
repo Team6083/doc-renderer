@@ -167,6 +167,23 @@ func TestReceiptBarcodeDecodes(t *testing.T) {
 	}
 }
 
+func TestTryReportsErrorsWithoutCountingThem(t *testing.T) {
+	good := newRenderer(t, tu.Assets(t), 30*time.Second, 1)
+	v := tu.Examples(t).Find("receipt", 1)
+	if err := good.Try(v, data(t, v, nil)); err != nil {
+		t.Fatal(err)
+	}
+	good.assertClean(t)
+	bad := newRenderer(t, tu.FakeTypst(t, "exit 3"), 5*time.Second, 1)
+	var ce *render.CompileError
+	if err := bad.Try(v, data(t, v, nil)); !errors.As(err, &ce) {
+		t.Fatalf("err = %v", err)
+	}
+	if n := testutil.CollectAndCount(good.metrics.RenderDuration) + testutil.CollectAndCount(bad.metrics.RenderFailures); n != 0 {
+		t.Errorf("startup renders are counted: %d series", n)
+	}
+}
+
 func TestLoanRequestPaging(t *testing.T) {
 	for _, n := range []int{1, 20, 100} {
 		items := make([]any, n)
@@ -375,7 +392,7 @@ func loadOne(t *testing.T, main string, extra map[string]string) *template.Versi
 			t.Fatal(err)
 		}
 	}
-	c, err := template.Load(root, tu.Glyphs(t))
+	c, err := template.Load(root, tu.Glyphs(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

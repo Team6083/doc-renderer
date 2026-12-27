@@ -110,6 +110,13 @@ func (r *Renderer) Render(ctx context.Context, v *template.Version, data any) ([
 	return pdf, nil
 }
 
+// Try renders v with its sample data at startup, exactly like a request but
+// without counting it in the metrics.
+func (r *Renderer) Try(v *template.Version, sample any) error {
+	_, _, err := r.render(context.Background(), v, sample)
+	return err
+}
+
 func reason(err error) string {
 	var ce *CompileError
 	switch {

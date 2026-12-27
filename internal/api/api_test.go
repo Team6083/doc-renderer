@@ -418,7 +418,7 @@ func TestLogsContainNoCallerData(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	catalog, err := template.Load(root, testutil.Glyphs(t))
+	catalog, err := template.Load(root, testutil.Glyphs(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

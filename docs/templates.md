@@ -14,8 +14,13 @@ A document type is a directory; the service needs no change for a new one.
 
 Template names use lowercase letters, digits and single hyphens. Names starting with a dot
 are ignored and symlinks are followed, so a mounted Kubernetes ConfigMap works. All
-templates are read and checked at startup: a missing file, an invalid schema or a sample
-that does not match stops the service, with all problems listed at once.
+templates are read and checked at startup, and each version is rendered once with its
+sample, the same way as a request. A missing file, an invalid schema, a sample that does
+not match, or a template that does not compile stops the service, with all problems listed
+at once.
+
+ConfigMap keys cannot contain a slash: map files in `assets/` with `items[].path` of the
+volume, and use one ConfigMap per template version.
 
 ## Rules
 
@@ -46,6 +51,9 @@ the fonts cannot print (`unsupported_character`).
 
 ## Layout pitfalls
 
+* Give `barcode` a `width`, a `height` and `fit: "stretch"`. With only a width the height
+  grows as the number gets shorter. Leave blank space of ten times the narrowest bar on
+  both sides; shorter numbers have wider bars, so set a minimum length in the schema.
 * Typst prints nothing for a tab. Replace tabs with spaces in multi-line fields.
 * A long run without spaces or hyphens does not wrap and leaves its table cell. The
   `wrap` function in the examples adds break opportunities.

@@ -3,8 +3,8 @@
 doc-renderer is configured only through environment variables. An empty value is
 treated as unset. At startup every setting is validated, all problems are printed
 together to stderr, and the process exits with status 1. The templates are checked
-next, in the same way. On success one `starting` log line prints the effective
-configuration. The service has no secrets.
+next, in the same way, and each is rendered once with its sample data. On success one
+`starting` log line prints the effective configuration. The service has no secrets.
 
 Formats:
 
@@ -35,7 +35,7 @@ Formats:
   `emptyDir` with a size limit.
 * Outgoing connections are only needed to the identity provider (and DNS).
 * `/readyz` answers 503 only while shutting down. The ports open after all templates are
-  loaded, and the identity provider is not checked.
+  loaded and have rendered their sample, and the identity provider is not checked.
 * After SIGTERM the service keeps accepting requests for 5 seconds, then waits up to
   `SHUTDOWN_TIMEOUT`. Set `terminationGracePeriodSeconds` higher than the sum.
 * The Typst binary, fonts and packages are part of the image, in `/opt/doc-renderer`.

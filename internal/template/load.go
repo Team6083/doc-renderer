@@ -115,9 +115,12 @@ func (e *LoadError) Error() string {
 // memory, so later changes on disk have no effect. All problems are returned
 // together as a *LoadError.
 //
+// try, unless nil, is called for every version without other problems, with its
+// sample data. It should render the version; an error is reported as a problem.
+//
 // Symlinks are followed and names starting with a dot are skipped, because a
 // mounted Kubernetes ConfigMap consists of symlinks into a "..data" directory.
-func Load(root string, chars Characters) (*Catalog, error) {
+func Load(root string, chars Characters, try func(v *Version, sample any) error) (*Catalog, error) {
 	c := &Catalog{}
 	var problems []string
 	fail := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
@@ -144,7 +147,7 @@ func Load(root string, chars Characters) (*Catalog, error) {
 				continue
 			}
 			n, _ := strconv.Atoi(m[1])
-			v, errs := loadVersion(filepath.Join(root, name, dir), chars)
+			v, errs := loadVersion(filepath.Join(root, name, dir), chars, try)
 			for _, e := range errs {
 				fail("%s/%s: %s", name, dir, e)
 			}
@@ -188,7 +191,7 @@ func subdirs(dir string) ([]string, error) {
 	return out, nil
 }
 
-func loadVersion(dir string, chars Characters) (*Version, []string) {
+func loadVersion(dir string, chars Characters, try func(*Version, any) error) (*Version, []string) {
 	v := &Version{chars: chars}
 	files, err := readTree(dir, "", 0)
 	if err != nil {
@@ -222,14 +225,20 @@ func loadVersion(dir string, chars Characters) (*Version, []string) {
 			fail("%s: %v", schemaFile, err)
 		}
 	}
+	var sample any
 	if raw, ok := byName[sampleFile]; ok {
-		data, err := Decode(raw)
+		sample, err = Decode(raw)
 		if err != nil {
 			fail("%s: %v", sampleFile, err)
 		} else if v.schema != nil {
-			for _, e := range v.Validate(data) {
+			for _, e := range v.Validate(sample) {
 				fail("%s: %s: %s (%s)", sampleFile, e.Field, e.Message, e.Code)
 			}
+		}
+	}
+	if len(problems) == 0 && try != nil {
+		if err := try(v, sample); err != nil {
+			fail("rendering %s failed: %v", sampleFile, err)
 		}
 	}
 	return v, problems

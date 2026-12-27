@@ -51,7 +51,14 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	catalog, err := template.Load(cfg.TemplatesDir, chars)
+	m := metrics.New()
+	renderer, err := render.New(render.Options{
+		Assets: assets, Timeout: cfg.RenderTimeout, Concurrency: cfg.RenderConcurrency, Metrics: m,
+	})
+	if err != nil {
+		return err
+	}
+	catalog, err := template.Load(cfg.TemplatesDir, chars, renderer.Try)
 	if err != nil {
 		return err
 	}
@@ -59,13 +66,6 @@ func run() error {
 		for _, v := range t.Versions {
 			logger.Info("template loaded", "template", v.Template, "version", v.Number)
 		}
-	}
-	m := metrics.New()
-	renderer, err := render.New(render.Options{
-		Assets: assets, Timeout: cfg.RenderTimeout, Concurrency: cfg.RenderConcurrency, Metrics: m,
-	})
-	if err != nil {
-		return err
 	}
 	handler := api.NewRouter(api.Deps{
 		Logger: logger, Metrics: m, Catalog: catalog, Renderer: renderer,
